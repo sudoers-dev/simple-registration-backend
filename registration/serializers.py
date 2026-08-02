@@ -13,6 +13,7 @@ class UserProfileListSerializer(serializers.Serializer):
     date_of_birth = serializers.DateField()
     mobile_number = serializers.CharField()
     email = serializers.EmailField()
+    status = serializers.CharField()
     created_at = serializers.DateTimeField()
     entered_by = serializers.CharField(source="entered_by_id")
 
@@ -21,7 +22,7 @@ class UserProfileListSerializer(serializers.Serializer):
 
 
 class UserProfileSerializer(serializers.Serializer):
-    """Serializer for the UserProfile model."""
+    """Serializer for creating a UserProfile."""
     username = serializers.CharField(max_length=150)
     first_name = serializers.CharField(max_length=100)
     last_name = serializers.CharField(max_length=100)
@@ -31,19 +32,24 @@ class UserProfileSerializer(serializers.Serializer):
     password = serializers.CharField(max_length=128)
 
     def create(self, validated_data) -> UserProfile:
+        validated_data.setdefault("entered_by_id", "system")
         return UserProfile.objects.create(**validated_data)
 
+
+class UserProfileUpdateSerializer(serializers.Serializer):
+    """Serializer for updating a UserProfile (all fields optional)."""
+    username = serializers.CharField(max_length=150, required=False)
+    first_name = serializers.CharField(max_length=100, required=False)
+    last_name = serializers.CharField(max_length=100, required=False)
+    date_of_birth = serializers.DateField(required=False)
+    mobile_number = serializers.CharField(max_length=11, required=False)
+    email = serializers.EmailField(required=False)
+    password = serializers.CharField(max_length=128, required=False)
+    status = serializers.ChoiceField(
+        choices=UserProfile.Status.choices, required=False)
+
     def update(self, instance, validated_data) -> UserProfile:
-        instance.username = validated_data.get('username', instance.username)
-        instance.first_name = validated_data.get(
-            'first_name', instance.first_name)
-        instance.last_name = validated_data.get(
-            'last_name', instance.last_name)
-        instance.date_of_birth = validated_data.get(
-            'date_of_birth', instance.date_of_birth)
-        instance.mobile_number = validated_data.get(
-            'mobile_number', instance.mobile_number)
-        instance.email = validated_data.get('email', instance.email)
-        instance.password = validated_data.get('password', instance.password)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
         instance.save()
         return instance
