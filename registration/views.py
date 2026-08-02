@@ -2,14 +2,17 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status, permissions
-from registration.serializers import UserProfileSerializer, UserProfileListSerializer
+from registration.serializers import (
+    UserProfileSerializer,
+    UserProfileListSerializer,
+    UserProfileUpdateSerializer,
+)
 from registration.models import UserProfile as UserProfileModel
+from registration.utils import decode_id
 
 
 class UserProfile(APIView):
-    """
-    List all user profiles, or create a new user profile.
-    """
+    """List all user profiles, or create a new user profile."""
     permission_classes = [permissions.AllowAny]
 
     def get(self, request):
@@ -28,10 +31,8 @@ class UserProfile(APIView):
 
     def _search_profiles(self, query: str, queryset):
         """Search profiles by id, name, mobile, or email."""
-        from registration.utils import decode_id
         from django.db.models import Q
 
-        # Try to decode as derived ID first
         if query.startswith("U-"):
             try:
                 raw_id = decode_id(query)
@@ -39,7 +40,6 @@ class UserProfile(APIView):
             except Exception:
                 pass
 
-        # Split query into parts for first name + last name search
         parts = query.split()
         if len(parts) == 2:
             first, last = parts[0], parts[1]
@@ -47,7 +47,6 @@ class UserProfile(APIView):
                 Q(first_name__icontains=first) & Q(last_name__icontains=last)
             ).distinct()
 
-        # Search by first name, last name, mobile, email
         return queryset.filter(
             Q(first_name__icontains=query) |
             Q(last_name__icontains=query) |
@@ -62,3 +61,44 @@ class UserProfile(APIView):
             serializer.save()
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class UserProfileDetail(APIView):
+    """Retrieve, update, or delete a single user profile by derived ID."""
+    permission_classes = [permissions.AllowAny]
+
+    def _get_object(self, derived_id: str):
+        try:
+            raw_id = decode_id(derived_id)
+            return UserProfileModel.objects.get(id=raw_id)
+        except (ValueError, UserProfileModel.DoesNotExist):
+            return None
+
+    def get(self, request, derived_id: str):
+        """Return a single user profile."""
+        instance = self._get_object(derived_id)
+        if instance is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        serializer = UserProfileListSerializer(instance)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def put(self, request, derived_id: str):
+        """Update a user profile."""
+        instance = self._get_object(derived_id)
+        if instance is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        serializer = UserProfileUpdateSerializer(
+            instance, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            updated = UserProfileListSerializer(instance)
+            return Response(updated.data, status=status.HTTP_200_OK)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, derived_id: str):
+        """Delete a user profile."""
+        instance = self._get_object(derived_id)
+        if instance is None:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        instance.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
